@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#081321">
+<title>JARVIS AI</title>
+<link rel="manifest" href="/static/manifest.json">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#07111e;color:#eaf3ff;font:16px system-ui,Arial}
+main{max-width:850px;margin:auto;padding:20px}.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.logo{width:48px;height:48px;border-radius:15px;background:linear-gradient(135deg,#13b8c9,#2458ad);display:grid;place-items:center;font-weight:800;font-size:23px}
+h1{font-size:23px;margin:0}.muted{color:#9eb1c7;font-size:13px}.panel{background:#101f31;border:1px solid #233b54;border-radius:16px;padding:15px;margin:12px 0}
+.row{display:flex;gap:9px;flex-wrap:wrap}.row>*{flex:1;min-width:0}.status{font-size:13px;color:#9eb1c7;margin-top:8px;white-space:pre-wrap}
+select,input,button{border:1px solid #35516e;border-radius:10px;padding:12px;background:#0b1827;color:#f4f8ff;font:inherit}
+input{width:100%;min-width:0}button{cursor:pointer;background:#126c91;border:0;font-weight:650}button:disabled{opacity:.55;cursor:wait}button.secondary{background:#263b52}
+#messages{height:42vh;min-height:260px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.msg{padding:12px 14px;border-radius:13px;max-width:90%;white-space:pre-wrap;line-height:1.45;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:#15577a}.bot{align-self:flex-start;background:#1b3046}
+#entry{flex:5}.send{flex:1}.small{font-size:12px;color:#9eb1c7}
+@media(max-width:520px){main{padding:13px}#messages{height:45vh}.msg{max-width:96%}}
+</style></head>
+<body><main>
+<div class="top"><div class="logo">J</div><div><h1>JARVIS AI</h1><div class="muted">Personal assistant · English + हिन्दी</div></div></div>
+<section class="panel">
+  <div class="row">
+    <input id="token" type="password" placeholder="Paste your JARVIS access token" autocomplete="off">
+    <button id="save" class="secondary">Pair device</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <select id="mode" aria-label="AI mode"><option value="auto">Auto (online, then offline)</option><option value="online">Online AI</option><option value="offline">Offline tools</option></select>
+    <button id="check" class="secondary">Check status</button>
+  </div>
+  <div class="status" id="status" role="status">Not connected yet. Enter the access token from your laptop's .env file.</div>
+</section>
+<section class="panel">
+<div id="messages" aria-live="polite"><div class="msg bot">Hello! I am JARVIS. Pair this device, then ask me something.</div></div>
+<div class="row"><input id="entry" placeholder="Type in English or Hindi..." autocomplete="off"><button class="send" id="send">Send</button></div>
+<div class="row" style="margin-top:9px">
+<button class="secondary" id="mic">🎙 Speak</button>
+<button class="secondary" id="speak">🔊 Read last answer</button>
+<button class="secondary" id="clear">Clear chat</button>
+</div>
+<div class="row" style="margin-top:9px">
+<select id="voiceLanguage" aria-label="Speech recognition language"><option value="en-IN">Voice input: English</option><option value="hi-IN">Voice input: Hindi</option></select>
+</div>
+<div class="small">Voice recognition depends on browser support and may require internet. Laptop actions work only while the JARVIS server is running on your Windows laptop.</div>
+</section>
+<section class="panel"><b>Approved laptop commands</b>
+<p class="muted">Try: “open calculator”, “open notepad”, “open paint”, “open browser”, or “समय बताओ”.</p>
+<div class="row"><input id="cmd" placeholder="Enter an approved laptop command"><button class="send" id="run">Run</button></div>
+<div class="status" id="commandResult" role="status"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let lastAnswer="", busy=false;
+function token(){return localStorage.getItem("jarvis_token")||""}
+function auth(){return {"Authorization":"Bearer "+token(),"Content-Type":"application/json"}}
+function add(text,who){
+  const d=document.createElement("div");d.className="msg "+who;d.textContent=text;
+  $("messages").appendChild(d);$("messages").scrollTop=$("messages").scrollHeight;
+  if(who==="bot")lastAnswer=text;
+}
+function setBusy(value){busy=value;$("send").disabled=value;$("send").textContent=value?"Wait…":"Send"}
+$("save").onclick=()=>{
+  const value=$("token").value.trim();
+  if(!value){$("status").textContent="Enter the access token from the laptop .env file.";return}
+  localStorage.setItem("jarvis_token",value);
+  $("status").textContent="Token saved on this device. Tap Check status.";
+};
+$("check").onclick=async()=>{
+  try{
+    const r=await fetch("/api/status",{headers:auth()});const d=await r.json();
+    if(!r.ok)throw Error(d.detail||"Connection failed");
+    $("status").textContent="Connected · "+d.platform+" · Model: "+d.model+" · Online AI "+(d.online_configured?"configured":"not configured");
+  }catch(e){$("status").textContent=e.message}
+};
+async function send(){
+  if(busy)return;
+  const message=$("entry").value.trim();if(!message)return;
+  $("entry").value="";add(message,"user");setBusy(true);
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:auth(),body:JSON.stringify({message,mode:$("mode").value})});
+    const d=await r.json();if(!r.ok)throw Error(d.detail||"Request failed");
+    add(d.reply+"  ["+d.mode+"]","bot");
+  }catch(e){add("Error: "+e.message,"bot")}
+  finally{setBusy(false);$("entry").focus()}
+}
+$("send").onclick=send;
+$("entry").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
+$("run").onclick=async()=>{
+  const command=$("cmd").value.trim();if(!command)return;
+  $("commandResult").textContent="Running…";
+  try{
+    const r=await fetch("/api/command",{method:"POST",headers:auth(),body:JSON.stringify({command})});
+    const d=await r.json();if(!r.ok)throw Error(d.detail||"Command failed");
+    $("commandResult").textContent=d.result;
+  }catch(e){$("commandResult").textContent="Error: "+e.message}
+};
+$("speak").onclick=()=>{
+  if(!lastAnswer)return;
+  const u=new SpeechSynthesisUtterance(lastAnswer);
+  u.lang=/[\u0900-\u097F]/.test(lastAnswer)?"hi-IN":"en-IN";
+  speechSynthesis.cancel();speechSynthesis.speak(u);
+};
+$("clear").onclick=()=>{$("messages").replaceChildren();lastAnswer=""};
+$("mic").onclick=()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$("status").textContent="Speech recognition is not supported in this browser. Type your message instead.";return}
+  const rec=new SR();rec.lang=$("voiceLanguage").value;rec.interimResults=false;rec.maxAlternatives=1;
+  rec.onresult=e=>{$("entry").value=e.results[0][0].transcript;send()};
+  rec.onerror=e=>$("status").textContent="Voice error: "+e.error;
+  rec.start();
+};
+if(token())$("token").value=token();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/static/sw.js").catch(()=>{});
+</script></body></html>
