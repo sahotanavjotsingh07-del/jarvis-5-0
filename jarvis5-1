@@ -1,0 +1,51 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JARVIS AI</title>
+  <style>
+    body { background:#101827; color:white; font-family:Arial; padding:25px; }
+    main { max-width:650px; margin:auto; }
+    #chat { display:flex; gap:8px; }
+    input { flex:1; padding:12px; }
+    button { padding:12px; cursor:pointer; }
+    #messages { white-space:pre-wrap; margin:20px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>JARVIS AI</h1>
+  <p>Online AI powered by Google Gemini</p>
+  <div id="messages">Hello! I am JARVIS. Ask me anything.</div>
+  <form id="chat">
+    <input id="message" placeholder="Ask JARVIS..." required>
+    <button>Send</button>
+  </form>
+</main>
+<script>
+document.getElementById("chat").onsubmit = async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("message");
+  const messages = document.getElementById("messages");
+  const question = input.value.trim();
+  if (!question) return;
+  messages.textContent += "\n\nYou: " + question + "\nJARVIS: Thinking...";
+  input.value = "";
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({message:question, language:"auto"})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "AI request failed");
+    messages.textContent += "\n" + data.reply;
+  } catch (error) {
+    messages.textContent += "\nError: " + error.message;
+  }
+};
+</script>
+</body>
+</html>
